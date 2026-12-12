@@ -11,11 +11,25 @@ android {
         applicationId = "app.unplug"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    // A fixed debug key kept in the repo, so each new build installs over the last one
+    // instead of needing an uninstall. It only signs this personal app; it is not a secret.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("unplug-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }

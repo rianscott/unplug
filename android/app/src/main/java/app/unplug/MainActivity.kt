@@ -30,6 +30,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private lateinit var chooseApps: Button
     private lateinit var registerTag: Button
     private lateinit var emergency: Button
+    private lateinit var diag: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +45,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         chooseApps = findViewById(R.id.chooseApps)
         registerTag = findViewById(R.id.registerTag)
         emergency = findViewById(R.id.emergency)
+        diag = findViewById(R.id.diag)
 
         chooseApps.setOnClickListener {
             startActivity(Intent(this, AppPickerActivity::class.java))
@@ -130,6 +132,28 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         emergency.isEnabled = left > 0
 
         renderWarning()
+        renderDiag()
+    }
+
+    /** Small status line so you can see the blocker is alive and what it last saw. */
+    private fun renderDiag() {
+        if (!BlockService.running) {
+            diag.text = "Blocker: not running"
+            return
+        }
+        val last = BlockService.lastPackage
+        diag.text = if (last == null) {
+            "Blocker: running"
+        } else {
+            val name = try {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(last, 0)).toString()
+            } catch (e: Exception) {
+                last
+            }
+            val ago = DateUtils.getRelativeTimeSpanString(BlockService.lastPackageAt)
+            val tag = if (last in Prefs.blockedPackages(this)) " (on your block list)" else ""
+            "Blocker: running · last app opened: $name$tag, $ago"
+        }
     }
 
     private fun renderWarning() {
@@ -145,6 +169,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     "(or \"Downloaded apps\"), choose \"Unplug blocker\" and turn it on.\n\n" +
                     "If it is greyed out: open App info for Unplug, tap ⋮ (top right) and " +
                     "choose \"Allow restricted settings\", then try again.",
+                "Open Accessibility settings",
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            )
+            !BlockService.running -> showWarning(
+                "The blocker is switched on but Android isn't running it. In Accessibility " +
+                    "settings, turn \"Unplug blocker\" off and then on again.",
                 "Open Accessibility settings",
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             )
