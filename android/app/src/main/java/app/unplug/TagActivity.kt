@@ -14,18 +14,27 @@ import android.widget.Toast
 class TagActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val uid = TagToggle.hex(intent?.getByteArrayExtra(NfcAdapter.EXTRA_ID))
-        val message = TagToggle.handle(this, uid)
-        if (message != null) {
-            Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
-            buzz()
+        try {
+            val uid = TagToggle.hex(intent?.getByteArrayExtra(NfcAdapter.EXTRA_ID))
+            val message = TagToggle.handle(this, uid)
+            if (message != null) {
+                Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+                buzz()
+            }
+        } catch (e: Throwable) {
+            // A crash here would also stop the blocker, which runs in the same app.
+            Prefs.setLastError(this, e)
         }
         finish()
     }
 
-    @Suppress("DEPRECATION")
+    /** A short buzz to confirm the tap. Never allowed to crash the app. */
     private fun buzz() {
-        val v = getSystemService(Vibrator::class.java) ?: return
-        v.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
+        try {
+            val v = getSystemService(Vibrator::class.java) ?: return
+            v.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Throwable) {
+            Prefs.setLastError(this, e)
+        }
     }
 }

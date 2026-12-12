@@ -46,7 +46,9 @@ object Prefs {
 
     /** The last error the blocker hit, shown on the main screen so it can be reported. */
     fun lastError(c: Context): String? = sp(c).getString("lastError", null)
-    fun setLastError(c: Context, e: Throwable) {
+    fun setLastError(c: Context, thrown: Throwable) {
+        var e = thrown
+        while (e.cause != null && e.cause !== e) e = e.cause!!
         val where = e.stackTrace.firstOrNull { it.className.startsWith("app.unplug") }
         val text = e.javaClass.simpleName + ": " + (e.message ?: "") +
             (where?.let { " at ${it.fileName}:${it.lineNumber}" } ?: "")
@@ -58,6 +60,10 @@ object Prefs {
     fun serviceConnectedAt(c: Context): Long = sp(c).getLong("svcAt", 0L)
     fun setServiceConnectedAt(c: Context) =
         sp(c).edit().putLong("svcAt", System.currentTimeMillis()).apply()
+
+    /** Clear the saved error, e.g. after an update that fixes it. */
+    fun clearLastError(c: Context) =
+        sp(c).edit().remove("lastError").remove("lastErrorAt").apply()
 
     /** True when the user has switched on "Unplug blocker" in Accessibility settings. */
     fun isServiceEnabled(c: Context): Boolean {
