@@ -32,6 +32,33 @@ object Prefs {
     fun useEmergency(c: Context) =
         sp(c).edit().putInt("emergencyLeft", (emergencyLeft(c) - 1).coerceAtLeast(0)).apply()
 
+    /** Debounce: a tag held near the phone is often detected two or three times. */
+    private const val TAG_COOLDOWN_MS = 3000L
+
+    /** Returns true if a tag was already handled in the last few seconds (so ignore this one). */
+    fun tagRecentlyHandled(c: Context): Boolean {
+        val now = System.currentTimeMillis()
+        val last = sp(c).getLong("lastTagAt", 0L)
+        if (now - last in 0 until TAG_COOLDOWN_MS) return true
+        sp(c).edit().putLong("lastTagAt", now).commit()
+        return false
+    }
+
+    /** The last error the blocker hit, shown on the main screen so it can be reported. */
+    fun lastError(c: Context): String? = sp(c).getString("lastError", null)
+    fun setLastError(c: Context, e: Throwable) {
+        val where = e.stackTrace.firstOrNull { it.className.startsWith("app.unplug") }
+        val text = e.javaClass.simpleName + ": " + (e.message ?: "") +
+            (where?.let { " at ${it.fileName}:${it.lineNumber}" } ?: "")
+        sp(c).edit().putString("lastError", text).putLong("lastErrorAt", System.currentTimeMillis()).commit()
+    }
+    fun lastErrorAt(c: Context): Long = sp(c).getLong("lastErrorAt", 0L)
+
+    /** When Android last started the blocker. */
+    fun serviceConnectedAt(c: Context): Long = sp(c).getLong("svcAt", 0L)
+    fun setServiceConnectedAt(c: Context) =
+        sp(c).edit().putLong("svcAt", System.currentTimeMillis()).apply()
+
     /** True when the user has switched on "Unplug blocker" in Accessibility settings. */
     fun isServiceEnabled(c: Context): Boolean {
         val enabled = Settings.Secure.getString(
@@ -47,8 +74,9 @@ object TagToggle {
     fun hex(bytes: ByteArray?): String =
         bytes?.joinToString("") { "%02X".format(it) } ?: ""
 
-    /** Returns a short message to show the user. */
-    fun handle(c: Context, uid: String): String {
+    /** Returns a short message to show the user, or null if this was a duplicate read. */
+    fun handle(c: Context, uid: String): String? {
+        if (Prefs.tagRecentlyHandled(c)) return null
         val saved = Prefs.tagId(c)
             ?: return "No tag registered yet. Open Unplug and register your tag."
         if (uid.isEmpty() || !saved.equals(uid, ignoreCase = true)) {

@@ -16,8 +16,10 @@ class TagActivity : Activity() {
         super.onCreate(savedInstanceState)
         val uid = TagToggle.hex(intent?.getByteArrayExtra(NfcAdapter.EXTRA_ID))
         val message = TagToggle.handle(this, uid)
-        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
-        buzz()
+        if (message != null) {
+            Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+            buzz()
+        }
         finish()
     }
 

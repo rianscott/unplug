@@ -30,8 +30,12 @@ class BlockService : AccessibilityService() {
     /** Backup check in case an event is missed, e.g. a blocked app resumed from Recents. */
     private val periodicCheck = object : Runnable {
         override fun run() {
-            if (Prefs.isBlocking(this@BlockService)) {
-                rootInActiveWindow?.packageName?.toString()?.let { blockIfNeeded(it) }
+            try {
+                if (Prefs.isBlocking(this@BlockService)) {
+                    rootInActiveWindow?.packageName?.toString()?.let { blockIfNeeded(it) }
+                }
+            } catch (e: Throwable) {
+                Prefs.setLastError(this@BlockService, e)
             }
             handler.postDelayed(this, CHECK_EVERY_MS)
         }
@@ -40,6 +44,7 @@ class BlockService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         running = true
+        Prefs.setServiceConnectedAt(this)
         handler.removeCallbacks(periodicCheck)
         handler.post(periodicCheck)
     }
@@ -51,12 +56,17 @@ class BlockService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString() ?: return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            lastPackage = pkg
-            lastPackageAt = System.currentTimeMillis()
+        try {
+            val pkg = event?.packageName?.toString() ?: return
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                lastPackage = pkg
+                lastPackageAt = System.currentTimeMillis()
+            }
+            blockIfNeeded(pkg)
+        } catch (e: Throwable) {
+            // An error here would make Android stop the blocker, so record it instead.
+            Prefs.setLastError(this, e)
         }
-        blockIfNeeded(pkg)
     }
 
     private fun blockIfNeeded(pkg: String) {

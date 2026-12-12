@@ -11,8 +11,8 @@ android {
         applicationId = "app.unplug"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     // A fixed debug key kept in the repo, so each new build installs over the last one

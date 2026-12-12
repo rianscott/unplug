@@ -81,13 +81,16 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         runOnUiThread {
             val message = if (registering) {
                 registering = false
+                Prefs.tagRecentlyHandled(this) // start the cooldown so this tap can't also toggle
                 Prefs.setTagId(this, uid)
                 "Tag registered. Tap it to unplug."
             } else {
                 TagToggle.handle(this, uid)
             }
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-            render()
+            if (message != null) {
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                render()
+            }
         }
     }
 
@@ -137,8 +140,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     /** Small status line so you can see the blocker is alive and what it last saw. */
     private fun renderDiag() {
+        val error = Prefs.lastError(this)?.let {
+            "\nLast error (" + DateUtils.getRelativeTimeSpanString(Prefs.lastErrorAt(this)) + "): " + it
+        } ?: ""
         if (!BlockService.running) {
-            diag.text = "Blocker: not running"
+            val at = Prefs.serviceConnectedAt(this)
+            diag.text = "Blocker: not running" +
+                (if (at > 0) ", last started " + DateUtils.getRelativeTimeSpanString(at) else ", never started") +
+                error
             return
         }
         val last = BlockService.lastPackage
@@ -153,7 +162,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             val ago = DateUtils.getRelativeTimeSpanString(BlockService.lastPackageAt)
             val tag = if (last in Prefs.blockedPackages(this)) " (on your block list)" else ""
             "Blocker: running · last app opened: $name$tag, $ago"
-        }
+        } + error
     }
 
     private fun renderWarning() {
@@ -173,8 +182,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             )
             !BlockService.running -> showWarning(
-                "The blocker is switched on but Android isn't running it. In Accessibility " +
-                    "settings, turn \"Unplug blocker\" off and then on again.",
+                "The blocker is switched on but Android isn't running it (Settings may say " +
+                    "\"Not working\" under it). In Accessibility settings, turn \"Unplug blocker\" " +
+                    "off and then on again. If this keeps coming back, send the grey text at the " +
+                    "bottom of this screen to whoever set up Unplug.",
                 "Open Accessibility settings",
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             )
