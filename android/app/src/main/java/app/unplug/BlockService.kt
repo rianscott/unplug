@@ -31,9 +31,7 @@ class BlockService : AccessibilityService() {
     private val periodicCheck = object : Runnable {
         override fun run() {
             try {
-                if (Prefs.isBlocking(this@BlockService)) {
-                    rootInActiveWindow?.packageName?.toString()?.let { blockIfNeeded(it) }
-                }
+                rootInActiveWindow?.packageName?.toString()?.let { blockIfNeeded(it) }
             } catch (e: Throwable) {
                 Prefs.setLastError(this@BlockService, e)
             }
@@ -71,8 +69,7 @@ class BlockService : AccessibilityService() {
 
     private fun blockIfNeeded(pkg: String) {
         if (pkg == packageName) return
-        if (!Prefs.isBlocking(this)) return
-        if (pkg !in Prefs.blockedPackages(this)) return
+        if (pkg !in Blocker.blockedNow(this)) return
 
         val now = SystemClock.elapsedRealtime()
         if (now - lastBlockAt < 1000) return

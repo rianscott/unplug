@@ -37,7 +37,7 @@ class BlockedActivity : Activity() {
             }
         } ?: "This app"
         findViewById<TextView>(R.id.blockedText).text =
-            "$name is blocked while you're unplugged.\nTap your tag to reconnect."
+            "$name is blocked right now.\nTap your tag to unblock."
     }
 
     private fun goHome() {

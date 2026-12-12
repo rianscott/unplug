@@ -88,16 +88,18 @@ object TagToggle {
         if (uid.isEmpty() || !saved.equals(uid, ignoreCase = true)) {
             return "That's not your Unplug tag."
         }
-        return if (Prefs.isBlocking(c)) {
-            Prefs.setBlocking(c, false)
-            "Reconnected. Your apps are unblocked."
-        } else {
-            if (Prefs.blockedPackages(c).isEmpty()) {
-                return "Choose some apps to block first."
-            }
-            Prefs.setBlocking(c, true)
-            if (Prefs.isServiceEnabled(c)) "Unplugged. Your apps are blocked."
-            else "Unplugged, but the blocker is off. Turn it on in Accessibility settings."
+        val now = System.currentTimeMillis()
+        val runningSchedules = Blocker.activeSchedules(c, now).isNotEmpty()
+        if (Prefs.isBlocking(c) || runningSchedules) {
+            Blocker.unblockAll(c, now)
+            return "Reconnected. Your apps are unblocked." +
+                if (runningSchedules) " Schedules start again at their next start time." else ""
         }
+        val resumed = Schedules.unliftActive(c, now)
+        val hasList = Prefs.blockedPackages(c).isNotEmpty()
+        if (!hasList && resumed == 0) return "Choose some apps to block first."
+        if (hasList) Prefs.setBlocking(c, true)
+        return if (Prefs.isServiceEnabled(c)) "Unplugged. Your apps are blocked."
+        else "Unplugged, but the blocker is off. Turn it on in Accessibility settings."
     }
 }

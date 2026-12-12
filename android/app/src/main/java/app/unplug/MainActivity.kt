@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -31,6 +33,17 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private lateinit var registerTag: Button
     private lateinit var emergency: Button
     private lateinit var diag: TextView
+    private lateinit var schedules: Button
+    private lateinit var notifs: Button
+
+    /** Refresh the screen every 30 s so schedules starting or ending show up. */
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            render()
+            handler.postDelayed(this, 30_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +59,15 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         registerTag = findViewById(R.id.registerTag)
         emergency = findViewById(R.id.emergency)
         diag = findViewById(R.id.diag)
+        schedules = findViewById(R.id.schedules)
+        notifs = findViewById(R.id.notifs)
+
+        schedules.setOnClickListener {
+            startActivity(Intent(this, ScheduleListActivity::class.java))
+        }
+        notifs.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
 
         chooseApps.setOnClickListener {
             startActivity(Intent(this, AppPickerActivity::class.java))
@@ -67,11 +89,12 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
             null
         )
-        render()
+        handler.post(tick)
     }
 
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(tick)
         nfc?.disableReaderMode(this)
     }
 
@@ -95,9 +118,14 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     }
 
     private fun render() {
-        val blocking = Prefs.isBlocking(this)
+        val now = System.currentTimeMillis()
+        val tagBlocking = Prefs.isBlocking(this)
+        val running = Blocker.activeSchedules(this, now)
+        val blocking = tagBlocking || running.isNotEmpty()
         val hasTag = Prefs.tagId(this) != null
         val count = Prefs.blockedPackages(this).size
+        val scheduleCount = Schedules.all(this).size
+        val timeFmt = DateFormat.getTimeFormat(this)
 
         status.text = if (blocking) "UNPLUGGED" else "CONNECTED"
         (status.background.mutate() as? GradientDrawable)?.setStroke(
@@ -105,29 +133,42 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         )
 
         since.text = if (blocking) {
-            val start = Prefs.blockStartedAt(this)
-            "Since " + DateFormat.getTimeFormat(this).format(Date(start)) +
-                " (" + DateUtils.getRelativeTimeSpanString(start) + ")"
+            val lines = mutableListOf<String>()
+            if (tagBlocking) {
+                val start = Prefs.blockStartedAt(this)
+                lines += "Since " + timeFmt.format(Date(start)) +
+                    " (" + DateUtils.getRelativeTimeSpanString(start) + ")"
+            }
+            for ((sched, end) in running) {
+                lines += "\"${sched.name}\" schedule until " + timeFmt.format(Date(end))
+            }
+            lines.joinToString("\n")
         } else {
-            "$count app${if (count == 1) "" else "s"} will be blocked"
+            "Your tag blocks $count app${if (count == 1) "" else "s"}"
         }
 
         hint.text = when {
             registering -> "Hold your NFC tag against the back of the phone to register it…"
             !hasTag -> "First, register the NFC tag you want to use."
-            count == 0 -> "Choose the apps you want blocked."
+            count == 0 && scheduleCount == 0 -> "Choose the apps you want blocked."
             blocking -> "Tap your tag to reconnect."
+            count == 0 -> "Your schedules block apps at their set times."
             else -> "Tap your tag to unplug."
         }
 
         chooseApps.text = "Choose apps to block ($count)"
-        chooseApps.isEnabled = !blocking
+        chooseApps.isEnabled = !tagBlocking
         registerTag.text = when {
             registering -> "Cancel"
             hasTag -> "Change tag"
             else -> "Register tag"
         }
         registerTag.isEnabled = !blocking
+        schedules.text = "Schedules ($scheduleCount)"
+
+        val notifsOn = NotifBlocker.isEnabled(this)
+        notifs.visibility = if (notifsOn) View.GONE else View.VISIBLE
+        notifs.text = "Hide notifications from blocked apps"
 
         val left = Prefs.emergencyLeft(this)
         emergency.visibility = if (blocking) View.VISIBLE else View.GONE
@@ -140,9 +181,10 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
 
     /** Small status line so you can see the blocker is alive and what it last saw. */
     private fun renderDiag() {
-        val error = Prefs.lastError(this)?.let {
+        val notifLine = if (NotifBlocker.isEnabled(this)) "\nNotifications from blocked apps: hidden" else ""
+        val error = notifLine + (Prefs.lastError(this)?.let {
             "\nLast error (" + DateUtils.getRelativeTimeSpanString(Prefs.lastErrorAt(this)) + "): " + it
-        } ?: ""
+        } ?: "")
         if (!BlockService.running) {
             val at = Prefs.serviceConnectedAt(this)
             diag.text = "Blocker: not running" +
@@ -160,7 +202,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                 last
             }
             val ago = DateUtils.getRelativeTimeSpanString(BlockService.lastPackageAt)
-            val tag = if (last in Prefs.blockedPackages(this)) " (on your block list)" else ""
+            val tag = if (last in Blocker.blockedNow(this)) " (blocked now)" else ""
             "Blocker: running · last app opened: $name$tag, $ago"
         } + error
     }
@@ -219,7 +261,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
             )
             .setPositiveButton("Unlock") { _, _ ->
                 Prefs.useEmergency(this)
-                Prefs.setBlocking(this, false)
+                Blocker.unblockAll(this)
                 render()
             }
             .setNegativeButton("Stay unplugged", null)
