@@ -1,0 +1,39 @@
+# XcodeGen spec. On your Mac run:  brew install xcodegen && xcodegen
+# This creates Unplug.xcodeproj from this file.
+name: Unplug
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Unplug:
+    type: application
+    platform: iOS
+    sources: [Unplug]
+    settings:
+      base:
+        # Change this to something unique to you, e.g. com.yoursurname.unplug
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.unplug
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        # Paste your Apple Developer Team ID here, or pick your team in Xcode > Signing & Capabilities.
+        DEVELOPMENT_TEAM: ""
+    info:
+      path: Unplug/Info.plist
+      properties:
+        CFBundleDisplayName: Unplug
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NFCReaderUsageDescription: Unplug reads your NFC tag to turn app blocking on and off.
+        # Required by iOS when scanning ISO 14443 tags; this is the standard NDEF application ID.
+        com.apple.developer.nfc.readersession.iso7816.select-identifiers: [D2760000850101]
+    entitlements:
+      path: Unplug/Unplug.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.developer.nfc.readersession.formats: [TAG]

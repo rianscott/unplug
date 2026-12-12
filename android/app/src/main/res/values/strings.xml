@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Unplug</string>
+    <string name="service_name">Unplug blocker</string>
+    <string name="service_description">Lets Unplug close the apps you chose to block while you are unplugged. Unplug does not read screen content or what you type.</string>
+    <string name="choose_apps">Choose apps to block</string>
+</resources>

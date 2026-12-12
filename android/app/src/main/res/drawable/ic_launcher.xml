@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple app icon: an orange rounded square with a dark centre dot. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="#FFFF6B4A" />
+            <size android:width="108dp" android:height="108dp" />
+        </shape>
+    </item>
+    <item android:left="34dp" android:top="34dp" android:right="34dp" android:bottom="34dp">
+        <shape android:shape="oval">
+            <solid android:color="#FF101114" />
+        </shape>
+    </item>
+</layer-list>

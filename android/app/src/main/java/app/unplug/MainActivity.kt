@@ -1,0 +1,189 @@
+package app.unplug
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.os.Bundle
+import android.provider.Settings
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import android.view.View
+import android.widget.Button
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Date
+
+class MainActivity : Activity(), NfcAdapter.ReaderCallback {
+
+    private var nfc: NfcAdapter? = null
+    private var registering = false
+
+    private lateinit var status: TextView
+    private lateinit var since: TextView
+    private lateinit var hint: TextView
+    private lateinit var warning: TextView
+    private lateinit var fixWarning: Button
+    private lateinit var chooseApps: Button
+    private lateinit var registerTag: Button
+    private lateinit var emergency: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        nfc = NfcAdapter.getDefaultAdapter(this)
+
+        status = findViewById(R.id.status)
+        since = findViewById(R.id.since)
+        hint = findViewById(R.id.hint)
+        warning = findViewById(R.id.warning)
+        fixWarning = findViewById(R.id.fixWarning)
+        chooseApps = findViewById(R.id.chooseApps)
+        registerTag = findViewById(R.id.registerTag)
+        emergency = findViewById(R.id.emergency)
+
+        chooseApps.setOnClickListener {
+            startActivity(Intent(this, AppPickerActivity::class.java))
+        }
+        registerTag.setOnClickListener {
+            registering = !registering
+            render()
+        }
+        emergency.setOnClickListener { confirmEmergency() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // While Unplug is open, it reads tags itself instead of Android opening TagActivity.
+        nfc?.enableReaderMode(
+            this, this,
+            NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+                NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
+            null
+        )
+        render()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        nfc?.disableReaderMode(this)
+    }
+
+    /** Called on a background thread when a tag touches the phone. */
+    override fun onTagDiscovered(tag: Tag) {
+        val uid = TagToggle.hex(tag.id)
+        runOnUiThread {
+            val message = if (registering) {
+                registering = false
+                Prefs.setTagId(this, uid)
+                "Tag registered. Tap it to unplug."
+            } else {
+                TagToggle.handle(this, uid)
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            render()
+        }
+    }
+
+    private fun render() {
+        val blocking = Prefs.isBlocking(this)
+        val hasTag = Prefs.tagId(this) != null
+        val count = Prefs.blockedPackages(this).size
+
+        status.text = if (blocking) "UNPLUGGED" else "CONNECTED"
+        (status.background.mutate() as? GradientDrawable)?.setStroke(
+            dp(4), getColor(if (blocking) R.color.accent else R.color.ok)
+        )
+
+        since.text = if (blocking) {
+            val start = Prefs.blockStartedAt(this)
+            "Since " + DateFormat.getTimeFormat(this).format(Date(start)) +
+                " (" + DateUtils.getRelativeTimeSpanString(start) + ")"
+        } else {
+            "$count app${if (count == 1) "" else "s"} will be blocked"
+        }
+
+        hint.text = when {
+            registering -> "Hold your NFC tag against the back of the phone to register it…"
+            !hasTag -> "First, register the NFC tag you want to use."
+            count == 0 -> "Choose the apps you want blocked."
+            blocking -> "Tap your tag to reconnect."
+            else -> "Tap your tag to unplug."
+        }
+
+        chooseApps.text = "Choose apps to block ($count)"
+        chooseApps.isEnabled = !blocking
+        registerTag.text = when {
+            registering -> "Cancel"
+            hasTag -> "Change tag"
+            else -> "Register tag"
+        }
+        registerTag.isEnabled = !blocking
+
+        val left = Prefs.emergencyLeft(this)
+        emergency.visibility = if (blocking) View.VISIBLE else View.GONE
+        emergency.text = "Emergency unlock ($left left)"
+        emergency.isEnabled = left > 0
+
+        renderWarning()
+    }
+
+    private fun renderWarning() {
+        val adapter = nfc
+        when {
+            adapter == null -> showWarning("This phone has no NFC reader, so Unplug can't work here.", null, null)
+            !adapter.isEnabled -> showWarning(
+                "NFC is turned off.", "Turn on NFC",
+                Intent(Settings.ACTION_NFC_SETTINGS)
+            )
+            !Prefs.isServiceEnabled(this) -> showWarning(
+                "The blocker is off. In Accessibility settings, open \"Installed apps\" " +
+                    "(or \"Downloaded apps\"), choose \"Unplug blocker\" and turn it on.\n\n" +
+                    "If it is greyed out: open App info for Unplug, tap ⋮ (top right) and " +
+                    "choose \"Allow restricted settings\", then try again.",
+                "Open Accessibility settings",
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            )
+            else -> {
+                warning.visibility = View.GONE
+                fixWarning.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun showWarning(text: String, button: String?, intent: Intent?) {
+        warning.text = text
+        warning.visibility = View.VISIBLE
+        if (button != null && intent != null) {
+            fixWarning.text = button
+            fixWarning.backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent))
+            fixWarning.setOnClickListener { startActivity(intent) }
+            fixWarning.visibility = View.VISIBLE
+        } else {
+            fixWarning.visibility = View.GONE
+        }
+    }
+
+    private fun confirmEmergency() {
+        val left = Prefs.emergencyLeft(this)
+        AlertDialog.Builder(this)
+            .setTitle("Emergency unlock")
+            .setMessage(
+                "Use this only if you lost your tag or really need your apps. " +
+                    "You have $left emergency unlock${if (left == 1) "" else "s"} left, ever."
+            )
+            .setPositiveButton("Unlock") { _, _ ->
+                Prefs.useEmergency(this)
+                Prefs.setBlocking(this, false)
+                render()
+            }
+            .setNegativeButton("Stay unplugged", null)
+            .show()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+}
